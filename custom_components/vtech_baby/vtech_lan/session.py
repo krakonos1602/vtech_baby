@@ -26,6 +26,7 @@ import time
 from typing import Any, Callable, NamedTuple
 
 from . import ops, provision
+from .status_trace import StatusTrace
 from .errors import (
     AuthFailed, PairingMode, ProtocolError, RequestTimeout, SessionGone, VtechError, from_link, is_panic,
 )
@@ -73,6 +74,7 @@ class SessionBase:
         self.request_timeout_s, self.recv_timeout_ms = request_timeout_s, recv_timeout_ms
         self.keepalive_s, self.keepalive_misses = keepalive_s, keepalive_misses
 
+        self.status_trace = StatusTrace()
         self.devinfo: ops.DevInfo | None = None
 
         self._lock = threading.Lock()                       # guards the fields below
@@ -168,7 +170,9 @@ class SessionBase:
         decoded value, or the raw reply bytes if the op has no decoder."""
         if op.reply is None:
             raise ValueError(f"{op.name} has no reply; use send()")
+        started = time.monotonic()
         (raw,) = self._transact(op, args, timeout, lambda _r: True)
+        self.status_trace.record(op.reply, raw, started=started)
         if op.ok is not None and not op.ok(raw):
             raise ProtocolError(f"{op.name}: camera reported failure (ack {raw.hex()})", call=op.name)
         return op.dec(raw) if op.dec else raw
@@ -191,9 +195,10 @@ class SessionBase:
         raise NotImplementedError
 
     def _dispatch(self, code: int, payload: bytes) -> None:
+        self.status_trace.record(code, payload)
         dec = ops.PUSH_DECODERS.get(code)
         if dec is None:
-            _LOG.debug("%s: unhandled IOCtrl 0x%x len=%d %s", self.name, code, len(payload), payload[:32].hex())
+            _LOG.debug("%s: unhandled IOCtrl 0x%x len=%d", self.name, code, len(payload))
             return
         try:
             value = dec(payload)

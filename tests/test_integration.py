@@ -1821,3 +1821,22 @@ def test_movement_follows_devinfo(model, trailer, moves):
     r = model.encode().ljust(16, b"\0") + bytes(16) + bytes(16) + bytes.fromhex(trailer)
     assert button.moves(ops.dec_devinfo(r)) is moves
     assert button.moves(None) is False
+
+
+async def test_night_vision_confirmed_by_camera(hass: HomeAssistant, fake, monkeypatch):
+    from homeassistant.exceptions import HomeAssistantError
+
+    entry = await setup_entry(hass)
+    entity = f"select.{P}_night_vision"
+    session = entry.runtime_data.session
+    try:
+        await call(hass, "select", "select_option", entity, option="on")
+        assert fake.camera.nv_mode == 1 and hass.states.get(entity).state == "on"
+        assert [r["code"] for r in session.status_trace.snapshot() if r["kind"] == "reply"][-2:] == [
+            "0x716", "0x714"]
+        monkeypatch.setattr(session, "set_night_vision", lambda mode: None)
+        with pytest.raises(HomeAssistantError, match="did not confirm"):
+            await call(hass, "select", "select_option", entity, option="off")
+        assert hass.states.get(entity).state == "on"
+    finally:
+        await unload(hass, entry)

@@ -159,3 +159,17 @@ Deliberately not exposed: daylight saving (`0x727`/`0x729`), timezone (`0x3a0`),
   again. The loopback HTTP handler doesn't watch its client; it relies on the stream ending.
 - **A native crash in the module kills Home Assistant** (see "Decisions" for what can still cause
   one). A Rust panic doesn't: it loses that camera's session, which reconnects.
+
+### Verifying control replies
+
+The config entry diagnostics include `status_trace` for the current session. The last 128
+observations are kept in memory. Times are milliseconds since session creation. For replies,
+`elapsed_ms` includes local scheduling and transport. It does not measure video latency.
+`offsets` maps decimal byte offsets to bounded numbers taken before entity conversion.
+Unknown pushes contribute only timing, opcode and size. Unlisted replies, outgoing data,
+opaque parameters, event timestamps and media are excluded. Check diagnostics locally
+before sharing as even status changes can reveal household activity.
+
+Night vision reads back mode (0x714 at byte 4) after the 0x716 acknowledgement. A mismatch
+is checked again after 2 and 8 seconds, then reported as a service error. The select follows
+the returned mode. Only a separate 0x785 push updates the infrared activity sensor.

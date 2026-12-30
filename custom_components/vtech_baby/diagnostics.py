@@ -30,6 +30,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry) -> dict
     return {
         "entry": async_redact_data(entry.as_dict(), TO_REDACT),
         "module": await hass.async_add_executor_job(manager.hub.module_info),
+        "status_trace": session.status_trace.snapshot() if session else [],
         "connected": session is not None,
         "link": await hass.async_add_executor_job(_link_diagnostics, session),
         "consecutive_failures": manager.failures,

@@ -2,6 +2,7 @@
 lullaby timer."""
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -18,8 +19,21 @@ from .vtech_lan import ops
 
 
 async def _night_vision(m: CameraManager, v: int) -> None:
+    session = m.session
     await m.async_command(lambda s: s.set_night_vision(ops.NightVisionMode(v)))
-    m.async_patch_state(night_vision=v)
+    # An acknowledgement alone does not confirm the requested mode.
+    for delay in (0, 2, 6):
+        if delay:
+            await asyncio.sleep(delay)
+        if m.session is not session:
+            raise HomeAssistantError("Camera reconnected while checking night vision")
+        actual = int(await m.async_command(lambda s: s.get_night_vision()))
+        if m.session is not session:
+            raise HomeAssistantError("Camera reconnected while checking night vision")
+        m.async_patch_state(night_vision=actual)
+        if actual == v:
+            return
+    raise HomeAssistantError("Camera did not confirm the requested night vision mode")
 
 
 async def _quality(m: CameraManager, v: int) -> None:
