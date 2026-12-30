@@ -874,6 +874,32 @@ async def test_get_motion_events_service(hass: HomeAssistant, fake):
     await unload(hass, entry)
 
 
+async def test_rm5756v2_history_service(hass: HomeAssistant, fake):
+    from homeassistant.exceptions import HomeAssistantError
+    from test_ops import event_page
+
+    configure_rgb_build(fake.camera)
+    entry = await setup_entry(hass)
+    try:
+        async def history():
+            return await hass.services.async_call(
+                DOMAIN, "get_motion_events", {"config_entry_id": entry.entry_id, "hours": 744},
+                blocking=True, return_response=True)
+
+        end = dt.datetime.now(dt.UTC).replace(microsecond=0)
+        times = [end - dt.timedelta(hours=n) for n in range(1, 31)]
+        fake.camera.event_pages = [event_page(30, 0, 0, times[:20]), event_page(30, 1, 1, times[20:])]
+        assert await history() == {"events": [
+            {"time": t.isoformat(), "event": 4, "status": 2} for t in times]}
+        fake.camera.event_pages = [event_page(30, 0, 1, [])]
+        with pytest.raises(HomeAssistantError, match="Incomplete"):
+            await history()
+        fake.camera.event_pages = [event_page(0, 0, 1, [])]
+        assert await history() == {"events": []}
+    finally:
+        await unload(hass, entry)
+
+
 async def test_reread_keeps_values_and_gives_up_on_stall(hass: HomeAssistant, fake):
     entry = await setup_entry(hass)
     m = entry.runtime_data
@@ -1842,10 +1868,13 @@ async def test_night_vision_confirmed_by_camera(hass: HomeAssistant, fake, monke
         await unload(hass, entry)
 
 
-async def test_fixed_camera_entity_inventory(hass: HomeAssistant):
+@pytest.mark.parametrize("recording", [False, True])
+async def test_fixed_camera_entity_inventory(hass: HomeAssistant, fake, recording):
     """Check all registry bindings, including controls disabled by default."""
     from homeassistant.helpers import entity_registry as er
 
+    if recording:
+        configure_rgb_build(fake.camera)
     entry = await setup_entry(hass)
     try:
         expected = {
@@ -1860,8 +1889,10 @@ async def test_fixed_camera_entity_inventory(hass: HomeAssistant):
             "binary_sensor": "night_vision_active parent_unit internet motion sound",
             "button": "pan_left pan_right tilt_up tilt_down",
         }
+        if recording:
+            expected["switch"] += " motion_recording"
         entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-        assert len(entities) == 29
+        assert len(entities) == (30 if recording else 29)
         assert {(e.domain, e.unique_id, e.disabled) for e in entities} == {
             (domain, f"{UID}_{key}", domain == "button")
             for domain, keys in expected.items() for key in keys.split()
@@ -1965,6 +1996,11 @@ async def test_other_builds_ignore_alternate_pushes(hass: HomeAssistant, fake, m
         await wait_until(lambda: m.data.night_active)
         assert m.data.params.temp_c == 21 and m._settings_reread is None and not cam.received
         assert hass.states.get(f"select.{P}_night_vision").attributes["options"] == ["auto", "on", "off"]
+        assert hass.states.get(f"switch.{P}_motion_recording") is None
+        fake.push(0x928, bytes(12))
+        fake.push(0x785, i32(0))
+        await wait_until(lambda: m.data.night_active is False)
+        assert m._settings_reread is None and not cam.received
         assert all(not row["offsets"] for row in m.session.status_trace.snapshot() if row["code"] == "0x7d1")
         fake.push(0x738, i32(19, 66, 0))
         await wait_until(lambda: m.data.params.temp_c == 19)
@@ -2027,5 +2063,59 @@ async def test_rm5756v2_automatic_night_vision(hass: HomeAssistant, fake):
             assert fake.camera.nv_mode == mode and hass.states.get(entity).state == option
         assert fake.camera.received.count(0x715) == 2
         assert fake.camera.received.count(0x713) == 2
+    finally:
+        await unload(hass, entry)
+
+
+async def test_motion_recording_switch_and_hint(hass: HomeAssistant, fake):
+    from homeassistant.exceptions import HomeAssistantError
+
+    cam = fake.camera
+    configure_rgb_build(cam)
+    cam.motion = [0, 1]
+    entry = await setup_entry(hass)
+    entity = f"switch.{P}_motion_recording"
+    try:
+        m = entry.runtime_data
+        assert hass.states.get(entity).state == "on"
+        cam.received.clear()
+        fake.push(0x928, bytes(11))
+        fake.push(0x928, bytes(13))
+        fake.push(0x785, i32(1))
+        await wait_until(lambda: m.data.night_active)
+        assert not cam.received and m._settings_reread is None
+
+        # The hint is opaque. Only the readback decides both fields.
+        cam.motion = [75, 0]
+        for _ in range(3):
+            fake.push(0x928, bytes([1]) * 12)
+        await wait_until(lambda: hass.states.get(entity).state == "off")
+        assert cam.received == [0x7A4]
+        assert m.data.params.motion_sensitivity == 75
+        assert hass.states.get(f"select.{P}_motion_sensitivity").state == "high"
+        assert hass.states.get(f"binary_sensor.{P}_motion").state == "off"
+        assert all(not row["offsets"] for row in m.session.status_trace.snapshot() if row["code"] == "0x928")
+
+        cam.motion = [25, 0]
+        cam.received.clear()
+        await call(hass, "switch", "turn_on", entity)
+        assert cam.received == [0x7A4, 0x7A6, 0x7A4]
+        assert cam.motion == [25, 1] and hass.states.get(entity).state == "on"
+        assert m.data.params.motion_sensitivity == 25
+        with patch.object(m.session, "set_motion_recording", return_value=m.data.motion):
+            with pytest.raises(HomeAssistantError, match="did not confirm"):
+                await call(hass, "switch", "turn_off", entity)
+        assert hass.states.get(entity).state == "on"
+        await call(hass, "switch", "turn_off", entity)
+        assert cam.motion == [25, 0] and hass.states.get(entity).state == "off"
+        # A silent external recording change must survive a sensitivity write.
+        cam.motion = [25, 1]
+        cam.received.clear()
+        await call(hass, "select", "select_option", f"select.{P}_motion_sensitivity", option="high")
+        assert cam.received == [0x7A4, 0x7A6, 0x7A4]
+        assert cam.motion == [75, 1] and hass.states.get(entity).state == "on"
+        cam.motion = [0, 0]
+        fake.push(0x928, bytes(12))
+        await wait_until(lambda: hass.states.get(f"select.{P}_motion_sensitivity").state == "off")
     finally:
         await unload(hass, entry)

@@ -1,4 +1,4 @@
-"""Switches: status LED, temperature alerts, sound detection."""
+"""Switches: status LED, temperature alerts, sound detection and motion recording."""
 from __future__ import annotations
 
 import dataclasses
@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import VtechEntity
@@ -31,6 +32,22 @@ async def _sound(m: CameraManager, on: bool) -> None:
     m.async_patch_state(sound_detect=on)
 
 
+def _recording_enabled(state: CameraState) -> bool | None:
+    if not (state.devinfo and state.devinfo.rm5756v2_2218 and state.motion and state.motion.record in (0, 1)):
+        return None
+    return bool(state.motion.record)
+
+
+async def _motion_recording(m: CameraManager, on: bool) -> None:
+    session = m.session
+    actual = await m.async_command(lambda s: s.set_motion_recording(on))
+    if m.session is not session:
+        raise HomeAssistantError("Camera reconnected while checking motion recording")
+    m.async_patch_state(motion=actual)
+    if actual.record != int(on):
+        raise HomeAssistantError("Camera did not confirm the requested motion recording setting")
+
+
 @dataclass(frozen=True, kw_only=True)
 class VtechSwitchDescription(SwitchEntityDescription):
     is_on: Callable[[CameraState], bool | None]
@@ -48,7 +65,13 @@ SWITCHES: tuple[VtechSwitchDescription, ...] = (
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    async_add_entities(VtechSwitch(entry.runtime_data, d) for d in SWITCHES)
+    m = entry.runtime_data
+    descriptions = list(SWITCHES)
+    if m.data and m.data.devinfo and m.data.devinfo.rm5756v2_2218:
+        descriptions.append(VtechSwitchDescription(
+            key="motion_recording", entity_category=EntityCategory.CONFIG,
+            is_on=_recording_enabled, write=_motion_recording))
+    async_add_entities(VtechSwitch(m, d) for d in descriptions)
 
 
 class VtechSwitch(VtechEntity, SwitchEntity):

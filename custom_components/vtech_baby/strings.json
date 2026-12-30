@@ -224,6 +224,9 @@
       "temperature_alerts": {
         "name": "Temperature alerts"
       },
+      "motion_recording": {
+        "name": "Motion recording"
+      },
       "sound_detection": {
         "name": "Sound detection"
       }

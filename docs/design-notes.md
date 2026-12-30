@@ -76,6 +76,7 @@ and the known issues.
 | Temperature state | `sensor` enum ok / too_hot / too_cold | — | push `0x738 @8` or model-specific `0x7d1 @8` |
 | Temperature alerts | `switch` | `0x74d` (ack `0x74e`) | `0x74b`; push `0x7ac` sub 2 |
 | Temp alert above / below | 2 × `number` °C, 0.1 step (×10 on the wire) | `0x74d` | `0x74b` |
+| Motion recording | `switch`, RM5756V2 firmware 2.2.1.8 only. Preserves current sensitivity. | `0x7a6` word 1 | `0x7a4` before and after a write and after a `0x928` hint |
 | Motion sensitivity | `select` Off / Low / Medium / High | `0x7a6` (keeps the record flag) | `0x7a4` |
 | Sound detection | `switch` | `0x7b2` (ack `0x7b3`) | `0x7b0` |
 | Sound sensitivity | `sensor`, read-only (set on the parent handset) | — | `0x734 @16`; re-read on `0x738` |
@@ -189,6 +190,12 @@ so a fresh settings read may be necessary.
 
 Only this exact DEVINFO model and firmware enable the following handling.
 
+- A 12-byte `0x928` prompts a read of both motion fields. Its contents are unknown.
+  Changes to the recording preference alone can be silent. Use `homeassistant.update_entity`
+  on the switch to refresh after an external change. Writing either field also refreshes both.
+  A motion event confirms detection only.
+  The local list can be empty even after a live motion report. Inconsistent page counts
+  produce an error so they cannot be mistaken for an empty list.
 - `0x7d1` updates temperature and range state directly, even with alerts disabled.
   A threshold crossing alone does not generate an HA alarm event.
 - `0x7ac` subtype 5 prompts a temperature settings read (`0x74b`). Subtype 12

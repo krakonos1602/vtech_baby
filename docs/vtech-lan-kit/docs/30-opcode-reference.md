@@ -150,6 +150,10 @@ sensitivity at byte 0 and `0x734` byte 24 both remain zero. Read `0x7a4`
 to refresh this preference. There is no confirmed push for the change.
 An enabled preference alone does not establish that a clip was saved.
 
+A 12-byte `0x928` can accompany enabling or disabling motion alerts on this build.
+Its fields are unknown. Treat it as a hint to read both fields via `0x7a4`.
+It is distinct from a live motion report (`0x1fff` with code 1).
+
 ### Sound detection
 
 | Opcode | Direction | Payload | Semantics |

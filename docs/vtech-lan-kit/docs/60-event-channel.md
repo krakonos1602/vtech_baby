@@ -78,6 +78,11 @@ pushes itself.
 > **Out of scope:** retrieving or playing back the stored event *clip* (SD-card recording) is not
 > characterised here — only the live push and the event *list* are.
 
+On RM5756V2 firmware 2.2.1.8, the basic event list can return no records
+despite live motion reports with recording enabled. Whether the basic list
+indexes this build's local clips is unknown. A truncated page or a mismatch
+between total and returned record count is inconclusive.
+
 ## Related pushes
 
 - `0x738` — temperature notify (°C/°F, plus the temperature state `0` in range / `1` too hot / `2` too cold; see `30`), pushed periodically.

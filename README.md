@@ -12,6 +12,8 @@ You get one device per camera with:
 
 - live video;
 - motion and sound alerts, as events and as binary sensors;
+- a Motion recording switch on RM5756V2 firmware 2.2.1.8. It controls the camera's preference.
+  Saving and playing clips over LAN remain unverified.
 - the room temperature, and the too-hot/too-cold alert with its limits;
 - the night-light (red, orange or yellow; any colour on cameras with a colour night-light) and the status LED;
 - night vision (Auto and Off on RM5756V2 firmware 2.2.1.8), resolution, motion sensitivity, sound detection, notification interval and lullaby timer;

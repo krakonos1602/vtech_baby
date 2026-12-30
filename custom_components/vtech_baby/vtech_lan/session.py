@@ -199,6 +199,11 @@ class SessionBase:
         self.status_trace.record(code, payload, rm5756v2_2218=verified)
         if code == ops.RM5756V2_TEMP_NOTIFY and not verified:
             return
+        if code == ops.RM5756V2_MOTION_CHANGED:
+            # Only the notification size and its association with motion settings are known.
+            if verified and len(payload) == 12:
+                self._emit(Push(code, None))
+            return
         dec = ops.PUSH_DECODERS.get(code)
         if dec is None:
             _LOG.debug("%s: unhandled IOCtrl 0x%x len=%d", self.name, code, len(payload))
@@ -302,7 +307,14 @@ class SessionBase:
     def list_events(self, start: dt.datetime, end: dt.datetime, timeout: float = 15.0) -> list[ops.StoredEvent]:
         """The stored (motion-only) event list between two times, all pages, newest first (camera order)."""
         pages = self._transact(ops.LIST_EVENTS, (start, end), timeout, lambda r: ops.dec_event_page(r).end)
-        return [rec for raw in pages for rec in ops.dec_event_page(raw).records]
+        decoded = [ops.dec_event_page(raw) for raw in pages]
+        records = [rec for page in decoded for rec in page.records]
+        if self.devinfo and self.devinfo.rm5756v2_2218:
+            # Distinguish an empty list from an inconsistent or truncated reply.
+            for index, (raw, page) in enumerate(zip(pages, decoded)):
+                if page.index != index or page.total != len(records) or raw[10] != len(page.records):
+                    raise ProtocolError("Incomplete or unexpected stored event list")
+        return records
 
     # ── Typed helpers: writes (each raises ProtocolError if the camera acks a failure) ──
     def set_night_light(self, preset: ops.NightLight) -> None:
@@ -328,11 +340,28 @@ class SessionBase:
     def set_sound_detect(self, on: bool) -> None:
         self.request(ops.SET_SOUND, on)
 
-    def set_motion_sensitivity(self, sensitivity: ops.MotionSensitivity) -> None:
-        """Keeps the camera's current video-record flag."""
+    def set_motion_recording(self, enabled: bool) -> ops.MotionSetting:
+        """Return the readback, preserving the current alert sensitivity under the same lock."""
+        with self._rmw_lock:
+            if not (self.devinfo and self.devinfo.rm5756v2_2218):
+                raise ProtocolError("Motion recording is unverified for this camera")
+            current = self.get_motion()
+            if current.record not in (0, 1) or current.sensitivity not in tuple(ops.MotionSensitivity):
+                raise ProtocolError("Unrecognised motion settings")
+            if current.record == int(enabled):
+                return current
+            self.request(ops.SET_MOTION, current.sensitivity, int(enabled))
+            return self.get_motion()
+
+    def set_motion_sensitivity(self, sensitivity: ops.MotionSensitivity) -> ops.MotionSetting | None:
+        """Keep the record flag and read back both fields on builds with a recording switch."""
         with self._rmw_lock:
             cur = self.get_motion()
+            verify = self.devinfo and self.devinfo.rm5756v2_2218
+            if verify and cur.record not in (0, 1):
+                raise ProtocolError("Unrecognised motion recording setting")
             self.request(ops.SET_MOTION, ops.MotionSensitivity(sensitivity), cur.record)
+            return self.get_motion() if verify else None
 
     def set_temp_alert(self, enabled: bool | None = None, max_c: float | None = None,
                        min_c: float | None = None) -> None:

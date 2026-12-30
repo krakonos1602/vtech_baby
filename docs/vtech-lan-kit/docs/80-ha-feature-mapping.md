@@ -16,6 +16,7 @@ the implementer can choose scope and structure.
 | Video resolution | SET `0x320` (1080p/720p), GET `0x322` | `select` | Persists camera-side; some models cap video at 720p while a parent handset is active. |
 | Sound detection on/off | SET `0x7b2`, GET `0x7b0` | `switch` | |
 | Pan / tilt | SET `0x1001` (`1`/`2`/`3`/`6`, then stop) | `button` ×4 (one step per press) | On a camera whose `DEVINFO` reports it (`@51` bit 3). Not acked and not readable: there is no position. Each press is one short step that the camera ends by itself after about 0.25 s; the stop comes after that and changes nothing. `0x3c`–`0x3f` are the longer moves, about 1.5 s (see `30-opcode-reference.md`). |
+| Motion recording | GET `0x7a4`, SET `0x7a6` word 1, then GET | `switch` | RM5756V2 firmware 2.2.1.8 only. Preserve word 0. Re-read both fields on a 12-byte `0x928`. |
 | Motion detection sensitivity | SET `0x7a6`, GET `0x7a4` (off/low/med/high) | `select` | `0` = off. |
 | Temperature alert thresholds | SET `0x74d`, GET `0x74b` (enable + min/max) | `switch` + `number`×2 | Min/max in °C. RM5756V2 2.2.1.8 prompts a read with `0x7ac` subtype 5. |
 | Notification interval | SET `0x790`, GET `0x792` | `select` | Also governs event-push rate-limiting. |

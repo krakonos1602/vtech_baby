@@ -497,6 +497,9 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         if push.code == ops.EVENT_REPORT:
             self._dispatch_event(push.value)
             return
+        if push.code == ops.RM5756V2_MOTION_CHANGED:
+            self._schedule_settings_read(session, "motion")
+            return
         if push.code == ops.PARAM_NOTIFY and session.devinfo and session.devinfo.rm5756v2_2218:
             if push.value.subtype == ops.ParamSubtype.TEMP_LIMITS_CHANGED:
                 self._schedule_settings_read(session, "temp_alert")
@@ -911,6 +914,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         """Apply a confirmed write to the cache and notify entities."""
         if self.data is None:
             return
+        if (motion := changes.get("motion")) is not None and self.data.params and "params" not in changes:
+            changes["params"] = dataclasses.replace(self.data.params, motion_sensitivity=motion.sensitivity)
         for k, v in changes.items():
             setattr(self.data, k, v)
         self.async_set_updated_data(self.data)

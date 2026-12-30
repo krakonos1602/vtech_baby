@@ -48,7 +48,15 @@ async def _quality(m: CameraManager, v: int) -> None:
 
 
 async def _motion(m: CameraManager, v: int) -> None:
-    await m.async_command(lambda s: s.set_motion_sensitivity(ops.MotionSensitivity(v)))
+    session = m.session
+    actual = await m.async_command(lambda s: s.set_motion_sensitivity(ops.MotionSensitivity(v)))
+    if actual is not None:
+        if m.session is not session:
+            raise HomeAssistantError("Camera reconnected while checking motion sensitivity")
+        m.async_patch_state(motion=actual)
+        if actual.sensitivity != v:
+            raise HomeAssistantError("Camera did not confirm the requested motion sensitivity")
+        return
     st = m.data
     m.async_patch_state(
         motion=dataclasses.replace(st.motion, sensitivity=v) if st.motion else None,

@@ -757,3 +757,38 @@ def test_enhanced_connect_works_with_a_module_without_plain():
     s.connect()
     assert not s.plain
     s.close()
+
+
+def test_recording_uses_current_sensitivity_and_readback(conn):
+    mod, s, _, _ = conn
+    with pytest.raises(ProtocolError, match="unverified"):
+        s.set_motion_recording(False)
+    s.devinfo = ops.DevInfo("RM5756V2", "vtech", "2.2.1.8")
+    for mode in (0, 25, 50, 75):
+        mod.camera.motion = [mode, 0]
+        for enabled in (True, False):
+            assert s.set_motion_recording(enabled) == ops.MotionSetting(mode, int(enabled))
+            assert mod.opened[0].sent[-2] == (0x7A6, i32(mode, int(enabled), 0))
+    for settings in ([25, 2], [95, 1]):
+        mod.camera.motion = settings
+        with pytest.raises(ProtocolError, match="Unrecognised"):
+            s.set_motion_recording(False)
+        assert mod.opened[0].sent[-1][0] == 0x7A4
+
+
+def test_rm5756v2_list_thirty_and_reject_incomplete(conn):
+    from test_ops import event_page
+
+    mod, s, _, _ = conn
+    s.devinfo = ops.DevInfo("RM5756V2", "vtech", "2.2.1.8")
+    end = dt.datetime(2026, 1, 2, tzinfo=ops.UTC)
+    times = [end - dt.timedelta(minutes=n) for n in range(30)]
+    mod.camera.event_pages = [event_page(30, 0, 0, times[:20]), event_page(30, 1, 1, times[20:])]
+    assert [r.time for r in s.list_events(times[-1], end)] == times
+    mod.camera.event_pages = [event_page(0, 0, 1, [])]
+    assert s.list_events(times[-1], end) == []
+    for bad in (event_page(30, 0, 1, []), event_page(1, 0, 1, times[:1])[:-1],
+                event_page(1, 1, 1, times[:1])):
+        mod.camera.event_pages = [bad]
+        with pytest.raises(ProtocolError, match="Incomplete"):
+            s.list_events(times[-1], end)
