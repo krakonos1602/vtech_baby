@@ -64,7 +64,9 @@ Cameras that answer `0x7c6`. `DEVINFO` has a flag for it (`70-device-info.md`, `
 set it without having the light. They don't implement the preset light (`0x7a0`/`0x7a2`); the RM5754HD
 doesn't implement this family.
 
-> **Unconfirmed:** none of this family has been exercised against a live camera yet.
+> On RM5756V2 firmware 2.2.1.8, `0x7c6` reports the light state. A `0x7ac`
+> subtype 12 notification prompts a new read. The other words of that notification
+> are uncharacterised. Presets, brightness and timer commands remain unconfirmed.
 
 | Opcode | Name | Request payload | Reply | Semantics |
 |---|---|---|---|---|

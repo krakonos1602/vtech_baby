@@ -81,6 +81,7 @@ pushes itself.
 ## Related pushes
 
 - `0x738` — temperature notify (°C/°F, plus the temperature state `0` in range / `1` too hot / `2` too cold; see `30`), pushed periodically.
+- `0x7d1` — RM5756V2 firmware 2.2.1.8 temperature and range state. This report can arrive with alerts disabled.
 - `0x785` — day/night state notify (see `30`).
 - `0x7ac` — night-light / status-LED state-change notify (see `30`).
 - `0x74f` — parent-unit active-state notify (see `30`).

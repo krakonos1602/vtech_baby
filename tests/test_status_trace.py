@@ -34,3 +34,15 @@ def test_trace_bounds_and_copy():
     assert len(rows) == 128 and all(row["offsets"] == {} for row in rows)
     rows[-1]["offsets"]["0"] = 1
     assert trace.snapshot()[-1]["offsets"] == {}
+
+
+def test_temperature_trace_requires_verified_build_and_complete_report():
+    trace = StatusTrace()
+    value = struct.pack("<3i", 19, 66, 0)
+    trace.record(0x7D1, value)
+    trace.record(0x7D1, value[:-1], rm5756v2_2218=True)
+    trace.record(0x7D1, value, rm5756v2_2218=True)
+    for subtype in (5, 12):
+        trace.record(0x7AC, struct.pack("<ii", subtype, 123), rm5756v2_2218=True)
+    assert [row["offsets"] for row in trace.snapshot()] == [
+        {}, {}, {"0": 19, "4": 66, "8": 0}, {"0": 5}, {"0": 12}]

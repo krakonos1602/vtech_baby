@@ -105,13 +105,22 @@ class VtechSelect(VtechEntity, SelectEntity):
     def __init__(self, manager: CameraManager, description: VtechSelectDescription) -> None:
         super().__init__(manager, description.key)
         self.entity_description = description
-        self._attr_options = list(description.values)
+
+    @property
+    def options(self) -> list[str]:
+        """Follow the connected build without changing the shared description."""
+        desc = self.entity_description
+        state = self.coordinator.data
+        dev = state.devinfo if state else None
+        if desc.key == "night_vision" and dev and dev.rm5756v2_2218:
+            return ["auto", "off"]
+        return list(desc.values)
 
     @property
     def current_option(self) -> str | None:
         st = self.coordinator.data
         v = self.entity_description.current(st) if st else None
-        return next((k for k, w in self.entity_description.values.items() if w == v), None)
+        return next((k for k, w in self.entity_description.values.items() if w == v and k in self.options), None)
 
     async def async_select_option(self, option: str) -> None:
         await self.entity_description.write(self.coordinator, self.entity_description.values[option])

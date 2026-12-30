@@ -163,7 +163,7 @@ Separate from the mode-settings schedule (`0x769`/`0x770` above).
 
 | Request | Name | Reply | Payload | What it reports |
 |---|---|---|---|---|
-| `0x852` | `IOTYPE_VTECH_RM_SERIES_GET_BU_CAPABILITY_REQ` | `0x853` | req 4B `0`; reply = boolean flags `cloudKvsUpload`, `customStreamQuality`, `eventListEx`, `eventVideoDownload`, `motionDetectZoneEx`, `oldestRecordTimeWithVideo`, `queryDatabaseId`, `timelinePlayPause`, `timelineSkip`, `userHeight`, and a `cloudRecordingVersion` integer (field order/sizes not characterised) | Finer baby-unit capabilities beyond the `DEVINFO` flags. `DEVINFO` `@53` bit 0 marks a camera that answers this (`70-device-info.md`; unconfirmed). |
+| `0x852` | `IOTYPE_VTECH_RM_SERIES_GET_BU_CAPABILITY_REQ` | `0x853` | req 4B `0`; reply = boolean flags `cloudKvsUpload`, `customStreamQuality`, `eventListEx`, `eventVideoDownload`, `motionDetectZoneEx`, `oldestRecordTimeWithVideo`, `queryDatabaseId`, `timelinePlayPause`, `timelineSkip`, `userHeight`, and a `cloudRecordingVersion` integer (field order/sizes not characterised) | Finer baby-unit capabilities beyond the `DEVINFO` flags. `DEVINFO` `@53` bit 0 marks a camera that answers this on RM5756V2 firmware 2.2.1.8 (24 zero bytes in the reply). Flag positions remain unknown. |
 
 ## Breathing-sensor accessory (breathing-monitor models)
 

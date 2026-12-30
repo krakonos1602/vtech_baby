@@ -14,7 +14,7 @@ You get one device per camera with:
 - motion and sound alerts, as events and as binary sensors;
 - the room temperature, and the too-hot/too-cold alert with its limits;
 - the night-light (red, orange or yellow; any colour on cameras with a colour night-light) and the status LED;
-- night vision, resolution, motion sensitivity, sound detection, notification interval and lullaby timer;
+- night vision (Auto and Off on RM5756V2 firmware 2.2.1.8), resolution, motion sensitivity, sound detection, notification interval and lullaby timer;
 - a speaker for the camera's lullabies, its volume, and text-to-speech or other media;
 - a hold-to-talk dashboard card, to talk live through the camera;
 - pan and tilt buttons, on cameras that report they pan and tilt (on others they are added disabled: enable them
@@ -60,7 +60,7 @@ These may be sold as "Gen 2", "V2" or "HDV2".
 |---|---|---|---|---|---|---|
 | **RM5754HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
 | **RM5755HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
-| **RM5756HD** Gen 2 | 5″ · fixed | colour | unknown | unknown | 🟡 likely | — |
+| **RM5756HD** Gen 2 | 5″ · fixed | colour | RM5756V2 · v2.2.1.8 | unknown | 🟡 partial | [LAN results and limitations](docs/design-notes.md#rm5756v2-firmware-2218) |
 | **RM5764HD** Gen 2 (-2HD) | 5″ · pan-tilt | none | RM5764V2 · v2.1.1.7 | unknown | ✅ works | user [#7] |
 | **RM5766HD** Gen 2 (-2HD) | 5″ · pan-tilt | colour | RM5766V2 | unknown | 🟡 likely | user [#8] |
 | **RM7754HD** Gen 2 | 7″ · fixed ? | unknown | unknown | unknown | ⚪ unknown | — |

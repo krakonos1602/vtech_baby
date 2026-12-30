@@ -43,9 +43,14 @@ class StatusTrace:
         self._rows: deque[dict] = deque(maxlen=128)
         self._lock = threading.Lock()
 
-    def record(self, code: int, payload: bytes, *, started: float | None = None) -> None:
+    def record(self, code: int, payload: bytes, *, started: float | None = None,
+               rm5756v2_2218: bool = False) -> None:
         push = started is None
         fields = (_PUSHES if push else _REPLIES).get(code)
+        if push and code == 0x7D1 and rm5756v2_2218 and len(payload) == 12:
+            fields = ((0, 4, -50, 100), (4, 4, -58, 212), (8, 4, 0, 2))
+        if push and code == 0x7AC and int.from_bytes(payload[:4], "little") in (5, 12):
+            fields = (_PUSHES[0x7AC][0],)  # Only the subtype is known.
         if fields is None and not push:
             return
         values = {}

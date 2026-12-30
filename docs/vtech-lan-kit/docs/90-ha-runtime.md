@@ -44,7 +44,8 @@ blocked in the SDK doesn't stall other Python threads. SDK calls must still neve
 - **One reader thread per session owns `avRecvIOCtrl`.** Loop on it with a short timeout (e.g. 1000 ms);
   `AV_ER_TIMEOUT` (`-20011`) and `AV_ER_DATA_NOREADY` (`-20012`) just mean "nothing yet".
   - Route each message by opcode: completed replies go to the waiting request, and pushes (`0x1fff`,
-    `0x738`, `0x785`, `0x74f`, `0x7ac`) go to entity updates.
+    `0x738`, `0x785`, `0x74f`, `0x7ac`) go to entity updates. RM5756V2 firmware
+    2.2.1.8 additionally uses `0x7d1` for temperature (see `30-opcode-reference.md`).
   - Hand results to HA with `hass.loop.call_soon_threadsafe(...)` or the dispatcher helpers.
   - Keep `avRecvIOCtrl` to that one thread per channel.
 - **Sends may come from any thread.** `avSendIOCtrl` on a channel while the reader thread is blocked in

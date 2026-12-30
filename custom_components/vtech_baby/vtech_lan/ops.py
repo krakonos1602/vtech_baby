@@ -137,7 +137,7 @@ class EventCode(enum.IntEnum):
 
 
 class TempState(enum.IntEnum):
-    """0x738 int@8, against the 0x74d thresholds (evaluated even while alerts are disabled)."""
+    """0x738 or RM5756V2 0x7d1 int@8, against the 0x74d thresholds (evaluated even while alerts are disabled)."""
     IN_RANGE = 0
     TOO_HOT = 1
     TOO_COLD = 2
@@ -148,7 +148,9 @@ class ParamSubtype(enum.IntEnum):
     NIGHT_LIGHT = 0
     LULLABY_TRACK = 1          # -1 = stopped
     TEMP_DETECT_ENABLE = 2
+    TEMP_LIMITS_CHANGED = 5   # RM5756V2: read 0x74b
     STATUS_LED = 8             # the "LED disabled" flag
+    RGB_LIGHT_CHANGED = 12    # RM5756V2: read 0x7c6
     SPEAKER_VOLUME = 0x14
     LULLABY_TIMER = 0x15       # seconds
 
@@ -164,6 +166,12 @@ class DevInfo:
     features: int | None = None       # @51
     features1: int | None = None      # @52
     model_type: int | None = None     # @54, u16
+    features2: int | None = None      # @53, raw capability flags
+
+    @property
+    def rm5756v2_2218(self) -> bool:
+        """Only this model and build have a verified alternate notification layout."""
+        return self.model == "RM5756V2" and self.firmware == "2.2.1.8"
 
     @property
     def has_feature_bits(self) -> bool:
@@ -234,7 +242,7 @@ class EventReport:
 
 @dataclass(frozen=True)
 class TempNotify:
-    """0x738 temperature push."""
+    """0x738 or RM5756V2 0x7d1 temperature push."""
     temp_c: int
     temp_f: int
     state: int                         # TempState
@@ -319,7 +327,7 @@ def dec_devinfo(r: bytes) -> DevInfo:
     fw = ".".join(str(b) for b in reversed(r[32:36])) if len(r) >= 36 else None
     if len(r) < 56:
         return DevInfo(model, vendor, fw)
-    return DevInfo(model, vendor, fw, r[50], r[51], r[52], struct.unpack_from("<H", r, 54)[0])
+    return DevInfo(model, vendor, fw, r[50], r[51], r[52], struct.unpack_from("<H", r, 54)[0], r[53])
 
 
 def dec_rgb_light(r: bytes) -> tuple[int, int, int]:
@@ -372,6 +380,18 @@ def dec_event_report(r: bytes) -> EventReport:
 def dec_temp_notify(r: bytes) -> TempNotify:
     _need(r, 12, "TEMP_NOTIFY")
     return TempNotify(*struct.unpack_from("<3i", r, 0))
+
+
+def dec_rm5756v2_temp(r: bytes) -> TempNotify:
+    """Only decode a complete temperature report with a known state."""
+    if len(r) != 12:
+        raise ProtocolError("RM5756V2 temperature: unexpected length")
+    value = dec_temp_notify(r)
+    if not (-50 <= value.temp_c <= 100 and -58 <= value.temp_f <= 212):
+        raise ProtocolError("RM5756V2 temperature: implausible reading")
+    if value.state not in (TempState.IN_RANGE, TempState.TOO_HOT, TempState.TOO_COLD):
+        raise ProtocolError("RM5756V2 temperature: unknown state")
+    return value
 
 
 def dec_param_notify(r: bytes) -> ParamNotify:
@@ -548,6 +568,7 @@ LIST_EVENTS = Op(0x788, "IOTYPE_VTECH_IPCAM_LISTEVENT_REQ",
 # ── Pushes (camera-initiated, no request) ────────────────────────────────────
 EVENT_REPORT = 0x1FFF
 TEMP_NOTIFY = 0x738
+RM5756V2_TEMP_NOTIFY = 0x7D1
 DAYNIGHT_NOTIFY = 0x785
 PARENT_NOTIFY = 0x74F
 PARAM_NOTIFY = 0x7AC
@@ -555,6 +576,7 @@ PARAM_NOTIFY = 0x7AC
 PUSH_DECODERS: dict[int, Callable[[bytes], Any]] = {
     EVENT_REPORT: dec_event_report,
     TEMP_NOTIFY: dec_temp_notify,
+    RM5756V2_TEMP_NOTIFY: dec_rm5756v2_temp,
     DAYNIGHT_NOTIFY: lambda r: bool(_dec_word(0, "DAYNIGHT_NOTIFY")(r)),   # True = night/IR active
     PARENT_NOTIFY: lambda r: bool(_dec_word(0, "PARENT_NOTIFY")(r)),       # True = handset on
     PARAM_NOTIFY: dec_param_notify,

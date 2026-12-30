@@ -195,7 +195,10 @@ class SessionBase:
         raise NotImplementedError
 
     def _dispatch(self, code: int, payload: bytes) -> None:
-        self.status_trace.record(code, payload)
+        verified = bool(self.devinfo and self.devinfo.rm5756v2_2218)
+        self.status_trace.record(code, payload, rm5756v2_2218=verified)
+        if code == ops.RM5756V2_TEMP_NOTIFY and not verified:
+            return
         dec = ops.PUSH_DECODERS.get(code)
         if dec is None:
             _LOG.debug("%s: unhandled IOCtrl 0x%x len=%d", self.name, code, len(payload))

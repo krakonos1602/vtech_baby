@@ -24,7 +24,9 @@ Notes:
 - **`0x719` is required for full frame rate.** Without it the camera sends a ~1 fps keyframe-only
   preview; with it, ~10 fps with P-frames.
 - `SETSTREAMCTRL` persists camera-side, so resolution need not be set every session.
-- The camera caps resolution to 720p while a physical **parent handset** is active (poll `0x75a` /
+- RM5756V2 firmware 2.2.1.8 can supply 1080p with an active handset. Its
+  handset status can remain zero throughout (see `30-opcode-reference.md`).
+- The RM5754HD caps resolution to 720p while a physical **parent handset** is active (poll `0x75a` /
   observe push `0x74f`; the mechanism is the resolution lock under "Resolution" below); with the parent
   off it serves whatever resolution is persisted.
   The cap is applied live and lifted live: turning the handset on drops a running 1080p stream to 720p,

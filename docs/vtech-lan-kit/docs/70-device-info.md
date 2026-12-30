@@ -25,7 +25,7 @@ It doubles as the required prep before the VTech vendor GETs will reply and befo
 | `@50` | 1 | function flags | Bits below. |
 | `@51` | 1 | feature flags | Bits below. |
 | `@52` | 1 | feature flags 2 | Bits below. |
-| `@53` | 1 | `0` | |
+| `@53` | 1 | capability flags | See below. |
 | `@54` | 2 | model type | u16. Values in the table below. |
 
 The model, vendor, and firmware fields correspond to what a management UI would display as Model /
@@ -46,8 +46,8 @@ The flags are fixed in each firmware build: they say what the build supports, no
 | 6 (`0x40`) | **Humidity alerting.** Unconfirmed; clear on every firmware here. |
 | 7 (`0x80`) | Meaning not characterised. |
 
-**`@53`** is `0` on every firmware recorded here. Bit 0 (`0x01`) marks a camera that answers the capability
-query `0x852` (`37-further-opcodes.md`; unconfirmed).
+**`@53`** bit 0 is set on RM5756V2 firmware 2.2.1.8, which answers the capability
+query `0x852` (`37-further-opcodes.md`). The relationship on other builds is unconfirmed.
 
 **`@51` feature flags.** The camera does not mark which format it sends. Every firmware with the meanings
 below has bits 4–7 of `@51` all set (`0xF0`); older firmware sends other values (`0x10`, `0x64`,
@@ -77,7 +77,7 @@ likewise unconfirmed as motion recording. The other bits are not characterised.
 
 **Values by model**, from one current firmware build of each. `@50`, `@51` and `@54` are the same in
 every current build of a model; `@52` changes between builds (enhanced support comes and goes with the
-build). The RM5754's and the RM5764V2's are as read from a camera (`??` = not recorded); the others haven't
+build). The values for RM5754, RM5764V2 and RM5756V2 are as read from a camera (`??` = not recorded); the others haven't
 been read from a live camera yet. The RM5764V2 differs from the RM5764: it has the RM5766's feature flags
 and model type.
 
@@ -87,6 +87,7 @@ and model type.
 | RM5764 | pan and tilt | none | `00 01 a6 f8 81 00 c9 00` |
 | RM5764V2 (firmware 2.1.1.7) | pan and tilt (confirmed) | none known (the flag is set) | `?? ?? 80 fa 81 ?? e7 ??` |
 | RM5766 | pan and tilt | colour | `00 01 a6 fa 81 00 e7 00` |
+| RM5756V2 (firmware 2.2.1.8) | fixed | colour | `?? 01 90 f2 81 01 e7 00` |
 | RM5756, RM7756 | fixed | colour | `00 01 a6 f2 81 00 ef 00` |
 
 In these builds `@52` is `0x81`; a build without enhanced security sends `0x80` or `0x00` there.

@@ -79,7 +79,7 @@ def devinfo_reply(trailer: bytes, model: bytes = b"RM5754") -> bytes:
 
 def test_devinfo():
     r = devinfo_reply(bytes.fromhex("0001b6f08100c800"))
-    assert ops.DEVINFO.dec(r) == ops.DevInfo("RM5754", "vtech", "4.2.5.9", 0xB6, 0xF0, 0x81, 0xC8)
+    assert ops.DEVINFO.dec(r) == ops.DevInfo("RM5754", "vtech", "4.2.5.9", 0xB6, 0xF0, 0x81, 0xC8, 0)
 
 
 def test_devinfo_without_capability_bytes():
@@ -180,3 +180,13 @@ def test_event_page():
     assert page.records == (ops.StoredEvent(t1, 4, 2), ops.StoredEvent(t2, 4, 2))
     assert not ops.dec_event_page(event_page(40, 0, 0, [t1])).end
     assert ops.dec_event_page(event_page(0, 0, 0, [])).end         # count 0 ends the list too
+
+
+def test_rm5756v2_temperature_layout():
+    decode = ops.PUSH_DECODERS[0x7D1]
+    for state in range(3):
+        assert decode(i32(18, 65, state)) == ops.TempNotify(18, 65, state)
+    for malformed in (b"", bytes(11), bytes(13), i32(21, 69, -1), i32(21, 69, 3)):
+        with pytest.raises(ProtocolError):
+            decode(malformed)
+    assert ops.DEVINFO.dec(devinfo_reply(bytes.fromhex("000100f201030000"))).features2 == 3

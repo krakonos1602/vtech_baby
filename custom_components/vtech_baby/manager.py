@@ -180,8 +180,8 @@ class CameraState:
 
 
 def derive_temp_state(temp_c: int, alert: ops.TempAlert) -> int:
-    """Initial temperature state before the first 0x738 push. The camera's own comparison
-    (strict or not, °C or °F) is unverified; 0x738 pushes overwrite this."""
+    """Initial temperature state before the first temperature push. The camera's own comparison
+    (strict or not, °C or °F) is unverified; camera reports overwrite this."""
     if temp_c > alert.max_c:
         return ops.TempState.TOO_HOT
     if temp_c < alert.min_c:
@@ -294,7 +294,7 @@ def apply_push(st: CameraState, push: Push) -> bool:
         st.params = v
         if st.motion is not None and st.motion.sensitivity != v.motion_sensitivity:
             st.motion = dataclasses.replace(st.motion, sensitivity=v.motion_sensitivity)
-    elif c == ops.TEMP_NOTIFY:
+    elif c in (ops.TEMP_NOTIFY, ops.RM5756V2_TEMP_NOTIFY):
         st.temp_state = v.state
         if st.params is not None:
             st.params = dataclasses.replace(st.params, temp_c=v.temp_c, temp_f=v.temp_f)
@@ -340,6 +340,8 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         self.last_error: str | None = None
         self._reconnect: asyncio.Task | None = None
         self._quality_reread: asyncio.Task | None = None
+        self._settings_reread: asyncio.Task | None = None
+        self._pending_settings: set[str] = set()
         self._unread_reread: asyncio.Task | None = None
         self._parent_watch: asyncio.Task | None = None
         self._wifi_poll: asyncio.Task | None = None
@@ -495,6 +497,14 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         if push.code == ops.EVENT_REPORT:
             self._dispatch_event(push.value)
             return
+        if push.code == ops.PARAM_NOTIFY and session.devinfo and session.devinfo.rm5756v2_2218:
+            if push.value.subtype == ops.ParamSubtype.TEMP_LIMITS_CHANGED:
+                self._schedule_settings_read(session, "temp_alert")
+                return
+            if push.value.subtype == ops.ParamSubtype.RGB_LIGHT_CHANGED:
+                if self.night_light_kind == NIGHT_LIGHT_RGB:
+                    self._schedule_settings_read(session, "night_light_rgb")
+                return
         was_playing, parent = self.lullaby_playing, self.data.parent_active
         if apply_push(self.data, push):
             if was_playing and not self.lullaby_playing:
@@ -504,6 +514,45 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
                 if self.data.parent_active:
                     self._delete_issue(ISSUE_PARENT_NOT_BACK)
             self.async_set_updated_data(self.data)
+
+    @callback
+    def _schedule_settings_read(self, session: LinkSession, field: str) -> None:
+        """Treat a settings notification as a hint. Only the matching GET supplies the value."""
+        if self._closing:
+            return
+        self._pending_settings.add(field)
+        if self._settings_reread is None or self._settings_reread.done():
+            self._settings_reread = self.config_entry.async_create_background_task(
+                self.hass, self._async_read_settings(session), "VTech settings readback")
+
+    async def _async_read_settings(self, session: LinkSession) -> None:
+        """Coalesce bursts and keep changes received during an in-flight read."""
+        while self._pending_settings:
+            await asyncio.sleep(0.1)
+            if self._closing or session is not self.session or self.data is None:
+                return
+            fields = sorted(self._pending_settings)
+            self._pending_settings.clear()
+            before = {key: getattr(self.data, key) for key in fields}
+            try:
+                values, _ = await self.hass.async_add_executor_job(read_fields, session, fields)
+            except VtechError as err:
+                _LOG.debug("Settings readback failed: %s", err)
+                continue
+            if self._closing or session is not self.session or self.data is None:
+                return
+            # A newer notification or a confirmed write takes precedence over a stale read.
+            changes = {k: v for k, v in values.items() if k not in self._pending_settings
+                       and getattr(self.data, k) == before[k] and v != before[k]}
+            if changes:
+                self.async_patch_state(**changes)
+
+    @callback
+    def _cancel_settings_read(self) -> None:
+        self._pending_settings.clear()
+        if self._settings_reread is not None:
+            self._settings_reread.cancel()
+            self._settings_reread = None
 
     @callback
     def _schedule_quality_reread(self) -> None:
@@ -587,6 +636,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
         if session is not self.session:
             return
         _LOG.warning("%s: session lost: %s", self.name, err)
+        self._cancel_settings_read()
         self.session, self.last_error = None, str(err)
         self.hass.async_add_executor_job(session.close)
         self.last_update_success = False
@@ -641,6 +691,7 @@ class CameraManager(DataUpdateCoordinator[CameraState]):
     async def async_close(self) -> None:
         """Unload: close this entry's talk-back, live view and session. The hub stays for other entries."""
         self._closing = True
+        self._cancel_settings_read()
         for task in (self._reconnect, self._quality_reread, self._unread_reread, self._parent_watch, self._switch,
                      self._wifi_poll):
             if task is not None:

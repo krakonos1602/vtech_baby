@@ -68,6 +68,11 @@ anyone in the room can see when the camera is being watched.
 | `0x713` → `0x714` | GET | 4B `0` | Reply `int@4` = current mode (same enum). |
 | `0x785` | push | 4B | `IOTYPE_VTECH_DAYNIGHTMODE_NOTIFY`. **Current day/night STATE**: `int@0` = 1 (night/IR active) or 0 (day). Distinct from the mode setting: mode Auto resolves to a state based on ambient light. |
 
+On RM5756V2 firmware 2.2.1.8, a SET of 1 can return 1 in the acknowledgement
+while repeated GETs still report 0. The confirmed modes are Auto (0) and Off (2).
+Both can be set and read back at byte 4. A mode change can occur with no push.
+Automatic IR transitions produce `0x785`.
+
 ### Pan / tilt
 
 Cameras whose `DEVINFO` reports pan and tilt (`70-device-info.md`, `@51` bit 3), or, on firmware whose
@@ -128,6 +133,8 @@ The timings are confirmed on the RM5764V2.
 |---|---|---|---|
 | `0x74b` → `0x74c` | GET | 4B `0` | Reply 12B: `word0` = enable (0/1), `word1` = max threshold (°C ×10), `word2` = min threshold (°C ×10). |
 | `0x74d` | SET | 12B: `word0` enable, `word1` max (°C ×10), `word2` min (°C ×10) | Sets temperature detection. Ack `0x74e`: 4B, `1` = success; the camera also pushes `0x7ac` subtype 2. While enabled and out of range, the camera pushes `0x1fff` `0x16` (too hot) or `0x17` (too cold) (`60-event-channel.md`). **The camera quantises the thresholds:** it keeps whole °F and reports °C ×10 truncated, so a write reads back changed: 265 → 266, 152 → 150, while 238 and 161 (= 75 °F / 61 °F) round-trip unchanged. Re-read `0x74b` after a write to show what was applied. |
+| `0x7d1` | push | 12B | RM5756V2 firmware 2.2.1.8 only. Three signed little-endian 32-bit integers in the same order and with the same states as `0x738`. The two reported temperatures are independent display values. |
+| `0x7ac` subtype 5 | push | 24B | On that build, read `0x74b` after a threshold change. Ignore the remaining bytes. |
 | `0x738` | push | 12B | Temperature notify: `int@0` °C, `int@4` °F, `int@8` **temperature state** against the `0x74d` thresholds: `0` within range, `1` above max (too hot), `2` below min (too cold). The state is evaluated whether or not temperature detection is enabled. |
 
 ### Motion detection / tracking
@@ -164,6 +171,10 @@ The timings are confirmed on the RM5764V2.
 |---|---|---|---|
 | `0x75a` → `0x75b` | GET | 4B `0` | Reply `int@0` = **1 if the physical parent handset is active, 0 if not.** While active, the camera caps video to 720p and rejects quality=2. |
 | `0x74f` | push | 4B | Async notify of the same state on change (`int@0`: parent on → 1, off → 0). Available as a push in addition to the poll. |
+
+On RM5756V2 firmware 2.2.1.8, `0x75b` can stay zero with the handset both
+on and off. A working handset display can coexist with a 1080p stream.
+The meaning of the field on this build remains unknown.
 
 ### Wi-Fi status
 

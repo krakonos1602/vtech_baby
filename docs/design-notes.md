@@ -63,17 +63,17 @@ and the known issues.
 
 | Entity | Platform | Write | Read / state |
 |---|---|---|---|
-| Night-light (colour) | `light`, RGB, on a camera that answers `0x7c6` and not `0x7a0` at setup. A plain `turn_on` restores the last colour (white at first); brightness is fixed at 255 and a brightness-only change snaps back. Untested on a camera. | `0x7d4` `0x20,R,G,B` / `0` off (ack `0x7d5`) | `0x7c6` |
+| Night-light (colour) | `light`, RGB, on a camera that answers `0x7c6` and not `0x7a0` at setup. A plain `turn_on` restores the last colour (white at first); brightness is fixed at 255 and a brightness-only change snaps back. See the RM5756V2 notes below. | `0x7d4` `0x20,R,G,B` / `0` off (ack `0x7d5`) | `0x7c6` |
 | Night-light | `light` on a camera that answers `0x7a0` at setup. The setup probes both lights with their GETs (`manager.probe_night_light`) and settles the kind once; a camera that answers neither has none. DEVINFO's colour-light bit isn't used, and there is no model list: the answer decides. Colour temperature only, 500–2900 K: red 500, orange 1700, yellow 2900 (band edges 1100 / 2300). A request snaps to the nearest preset; brightness is fixed at 255; a plain `turn_on` restores the last colour. An unchanged result is re-sent as a forced state write so the dialog's sliders snap back. | `0x7a2` (ack `0x7a3`) | `0x7a0`; push `0x7ac` sub 0 |
 | Status LED | `switch` (wire flag inverted: 1 = off) | `0x711` (ack `0x712`) | `0x709 → 0x710`; push `0x7ac` sub 8 |
-| Night vision | `select` Auto / On / Off | `0x715` (ack `0x716`) | `0x713` |
+| Night vision | `select` Auto / On / Off (Auto / Off on RM5756V2 firmware 2.2.1.8) | `0x715` (ack `0x716`) | `0x713` |
 | Night vision active | `binary_sensor` | — | push `0x785` |
 | Resolution | `select` 1080p / 720p; 1080p refused while the parent unit is on (it would replace the stored preference) | `0x320` | `0x322`; re-read after a write and 3 s / 10 s after each `0x74f` |
 | Parent unit active | `binary_sensor` | — | `0x75a`; push `0x74f` |
 | Wi-Fi signal | `sensor` %, diagnostic | — | `0x7a8` `word0`; at connect, then every `WIFI_POLL_S` (600 s) |
 | Internet access | `binary_sensor` connectivity, diagnostic: whether the camera itself reaches the internet (off when its WAN is blocked) | — | `0x7a8` `word2`, as above |
-| Temperature | `sensor` °C | — | `0x733 @0`; push `0x738` |
-| Temperature state | `sensor` enum ok / too_hot / too_cold | — | push `0x738 @8` |
+| Temperature | `sensor` °C | — | `0x733 @0`; push `0x738` or model-specific `0x7d1` |
+| Temperature state | `sensor` enum ok / too_hot / too_cold | — | push `0x738 @8` or model-specific `0x7d1 @8` |
 | Temperature alerts | `switch` | `0x74d` (ack `0x74e`) | `0x74b`; push `0x7ac` sub 2 |
 | Temp alert above / below | 2 × `number` °C, 0.1 step (×10 on the wire) | `0x74d` | `0x74b` |
 | Motion sensitivity | `select` Off / Low / Medium / High | `0x7a6` (keeps the record flag) | `0x7a4` |
@@ -173,3 +173,25 @@ before sharing as even status changes can reveal household activity.
 Night vision reads back mode (0x714 at byte 4) after the 0x716 acknowledgement. A mismatch
 is checked again after 2 and 8 seconds, then reported as a service error. The select follows
 the returned mode. Only a separate 0x785 push updates the infrared activity sensor.
+
+
+### RM5756V2 firmware 2.2.1.8
+
+LAN video at 1080p, audio, automatic IR, the colour light, status LED, temperature
+and melody playback work on this build. The parent handset can show live video
+while `0x75b` stays zero. Its power cycle need not produce `0x74f`. Do not infer
+handset presence from stream resolution. A request for night vision On can return
+a successful acknowledgement while the mode remains Auto. This build offers
+only Auto (0, automatic infrared in low light) and Off (2) on the same select.
+An automation that requested forced On must choose a supported mode explicitly.
+IR activity follows `0x785` independently. An external mode change can be silent,
+so a fresh settings read may be necessary.
+
+Only this exact DEVINFO model and firmware enable the following handling.
+
+- `0x7d1` updates temperature and range state directly, even with alerts disabled.
+  A threshold crossing alone does not generate an HA alarm event.
+- `0x7ac` subtype 5 prompts a temperature settings read (`0x74b`). Subtype 12
+  prompts a colour light read (`0x7c6`) if that light was detected at setup.
+  Bursts share a read per field. A newer notification during a read schedules
+  another read. Neither subtype supplies a usable setting value on its own.

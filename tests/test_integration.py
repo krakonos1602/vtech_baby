@@ -1895,3 +1895,137 @@ async def test_alert_and_state_channels_are_independent(hass: HomeAssistant, fak
             assert hass.states.get(f"select.{P}_night_vision").state == "auto"
     finally:
         await unload(hass, entry)
+
+
+def configure_rgb_build(cam, model=b"RM5756V2", firmware=bytes([8, 1, 2, 2])):
+    cam.model, cam.firmware = model, firmware
+    cam.rgb = [0, 12, 34, 56]
+    cam.silent.add(0x7A0)
+
+
+async def test_rm5756v2_temperature_states(hass: HomeAssistant, fake):
+    configure_rgb_build(fake.camera)
+    entry = await setup_entry(hass)
+    try:
+        m = entry.runtime_data
+        for state, expected in ((1, "too_hot"), (2, "too_cold"), (0, "ok")):
+            fake.push(0x7D1, i32(20, 67, state))
+            await wait_until(lambda: m.data.temp_state == state)
+            assert m.data.params.temp_f == 67
+            assert float(hass.states.get(TEMP).state) == 20
+            assert hass.states.get(f"sensor.{P}_temperature_alert").state == expected
+        fake.push(0x7D1, i32(55, 131, 7))
+        fake.push(0x7D1, bytes(11))
+        fake.push(0x7D1, i32(32767, 67, 1))
+        assert any(row["code"] == "0x7d1" and row["offsets"].get("4") == 67
+                   for row in m.session.status_trace.snapshot())
+        fake.push(0x785, i32(1))
+        await wait_until(lambda: m.data.night_active)
+        assert m.data.params.temp_c == 20 and m.data.temp_state == 0
+    finally:
+        await unload(hass, entry)
+
+
+async def test_rm5756v2_setting_notifications(hass: HomeAssistant, fake):
+    cam = fake.camera
+    configure_rgb_build(cam)
+    entry = await setup_entry(hass)
+    try:
+        m = entry.runtime_data
+        cam.received.clear()
+        cam.rgb = [1, 30, 60, 90]
+        cam.temp_alert = [0, 263, 151]
+        for sub in (12, 5, 12, 5):
+            fake.push(0x7AC, i32(sub, 999) + bytes(16))
+        await wait_until(lambda: m.data.night_light_rgb == (30, 60, 90) and m.data.temp_alert.max_c == 26.3)
+        assert tuple(hass.states.get(f"light.{P}_night_light").attributes["rgb_color"]) == (30, 60, 90)
+        assert m.data.temp_alert.min_c == 15.1 and not m.data.temp_alert.enabled
+        assert sorted(cam.received) == [0x74B, 0x7C6]
+        cam.rgb[0] = 0
+        fake.push(0x7AC, i32(12, 1) + bytes(16))
+        await wait_until(lambda: hass.states.get(f"light.{P}_night_light").state == "off")
+    finally:
+        await unload(hass, entry)
+
+
+@pytest.mark.parametrize(("model", "firmware"), [
+    (b"RM5756V2", bytes([9, 1, 2, 2])), (b"RM5756", bytes([8, 1, 2, 2])),
+])
+async def test_other_builds_ignore_alternate_pushes(hass: HomeAssistant, fake, model, firmware):
+    cam = fake.camera
+    configure_rgb_build(cam, model, firmware)
+    entry = await setup_entry(hass)
+    try:
+        m = entry.runtime_data
+        cam.received.clear()
+        fake.push(0x7D1, i32(19, 66, 2))
+        fake.push(0x7AC, i32(12, 1))
+        fake.push(0x7AC, i32(5, 1))
+        fake.push(0x785, i32(1))
+        await wait_until(lambda: m.data.night_active)
+        assert m.data.params.temp_c == 21 and m._settings_reread is None and not cam.received
+        assert hass.states.get(f"select.{P}_night_vision").attributes["options"] == ["auto", "on", "off"]
+        assert all(not row["offsets"] for row in m.session.status_trace.snapshot() if row["code"] == "0x7d1")
+        fake.push(0x738, i32(19, 66, 0))
+        await wait_until(lambda: m.data.params.temp_c == 19)
+    finally:
+        await unload(hass, entry)
+
+
+async def test_settings_read_retries_new_hint_and_ignores_stale_value(hass: HomeAssistant, fake):
+    configure_rgb_build(fake.camera)
+    entry = await setup_entry(hass)
+    try:
+        m = entry.runtime_data
+        session = m.session
+        field = "night_light_rgb"
+        calls = []
+
+        def read(current, fields):
+            assert current is session and fields == [field]
+            calls.append(1)
+            if len(calls) == 1:
+                # Deliver the hint before returning, even with a very fast executor.
+                delivered = threading.Event()
+
+                def notify():
+                    m._schedule_settings_read(session, field)
+                    delivered.set()
+
+                hass.loop.call_soon_threadsafe(notify)
+                assert delivered.wait(3)
+                return {field: (55, 55, 55)}, []
+            return {field: (22, 33, 44)}, []
+
+        with patch.object(mgr, "read_fields", read), patch.object(
+                m, "async_patch_state", wraps=m.async_patch_state) as update:
+            m._schedule_settings_read(session, field)
+            await m._settings_reread
+            update.assert_called_once_with(night_light_rgb=(22, 33, 44))
+            assert len(calls) == 2
+            m._schedule_settings_read(session, field)
+            m._cancel_settings_read()
+            assert not m._pending_settings and m._settings_reread is None
+    finally:
+        await unload(hass, entry)
+
+
+async def test_rm5756v2_automatic_night_vision(hass: HomeAssistant, fake):
+    from homeassistant.exceptions import ServiceValidationError
+
+    configure_rgb_build(fake.camera)
+    entry = await setup_entry(hass)
+    entity = f"select.{P}_night_vision"
+    try:
+        assert hass.states.get(entity).attributes["options"] == ["auto", "off"]
+        fake.camera.received.clear()
+        with pytest.raises(ServiceValidationError):
+            await call(hass, "select", "select_option", entity, option="on")
+        assert 0x715 not in fake.camera.received
+        for option, mode in (("off", 2), ("auto", 0)):
+            await call(hass, "select", "select_option", entity, option=option)
+            assert fake.camera.nv_mode == mode and hass.states.get(entity).state == option
+        assert fake.camera.received.count(0x715) == 2
+        assert fake.camera.received.count(0x713) == 2
+    finally:
+        await unload(hass, entry)
