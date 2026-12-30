@@ -1840,3 +1840,33 @@ async def test_night_vision_confirmed_by_camera(hass: HomeAssistant, fake, monke
         assert hass.states.get(entity).state == "on"
     finally:
         await unload(hass, entry)
+
+
+async def test_fixed_camera_entity_inventory(hass: HomeAssistant):
+    """Check all registry bindings, including controls disabled by default."""
+    from homeassistant.helpers import entity_registry as er
+
+    entry = await setup_entry(hass)
+    try:
+        expected = {
+            "camera": "live_view",
+            "media_player": "speaker",
+            "light": "night_light",
+            "event": "alert",
+            "select": "night_vision resolution motion_sensitivity notify_interval lullaby_timer",
+            "switch": "status_led temperature_alerts sound_detection",
+            "number": "temperature_max temperature_min",
+            "sensor": "temperature temperature_state sound_sensitivity connection security_mode wifi_signal",
+            "binary_sensor": "night_vision_active parent_unit internet motion sound",
+            "button": "pan_left pan_right tilt_up tilt_down",
+        }
+        entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        assert len(entities) == 29
+        assert {(e.domain, e.unique_id, e.disabled) for e in entities} == {
+            (domain, f"{UID}_{key}", domain == "button")
+            for domain, keys in expected.items() for key in keys.split()
+        }
+        for entity in entities:
+            assert (hass.states.get(entity.entity_id) is None) == entity.disabled
+    finally:
+        await unload(hass, entry)
