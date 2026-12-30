@@ -144,6 +144,12 @@ The timings are confirmed on the RM5764V2.
 | `0x7a4` → `0x7a5` | GET | 4B `0` | Reply 12B, same layout as the `0x7a6` body: `word0` = sensitivity enum **0 = off, 25 = low, 50 = med, 75 = high**, `word1` = video-record flag, `word2` = 0. |
 | `0x7a6` → `0x7a7` | SET | 12B: `word0` = sensitivity, `word1` = video-record flag, `word2` = 0 | Sets sensitivity (and whether motion records a clip). Ack `0x7a7`: 1B, `01` = success. |
 
+On RM5756V2 firmware 2.2.1.8, the recording preference at byte 4 of
+`0x7a5` can change between 0 (disabled) and 1 (enabled) while the alert
+sensitivity at byte 0 and `0x734` byte 24 both remain zero. Read `0x7a4`
+to refresh this preference. There is no confirmed push for the change.
+An enabled preference alone does not establish that a clip was saved.
+
 ### Sound detection
 
 | Opcode | Direction | Payload | Semantics |

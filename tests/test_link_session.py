@@ -266,10 +266,14 @@ def test_update_params_rmw_echoes_opaque(conn):
     assert struct.unpack("<6i", payload) == (0, 1800, 3, 2, 50, 1234)   # sound sens + @28 as read
 
 
-def test_motion_keeps_record_flag(conn):
+@pytest.mark.parametrize("record", [0, 1])
+def test_motion_keeps_record_flag(conn, record):
     mod, s, _, _ = conn
-    s.set_motion_sensitivity(ops.MotionSensitivity.HIGH)
-    assert mod.camera.motion == [75, 1]
+    mod.camera.motion = [0, record]
+    for level in (ops.MotionSensitivity.HIGH, ops.MotionSensitivity.OFF):
+        s.set_motion_sensitivity(level)
+        assert mod.camera.motion == [int(level), record]
+        assert s.get_motion() == ops.MotionSetting(int(level), record)
 
 
 def test_temp_alert_partial_update(conn):

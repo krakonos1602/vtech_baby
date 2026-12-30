@@ -182,6 +182,14 @@ def test_event_page():
     assert ops.dec_event_page(event_page(0, 0, 0, [])).end         # count 0 ends the list too
 
 
+def test_motion_recording_is_independent_of_alert_sensitivity():
+    for sensitivity in (0, 25, 50, 75):
+        for record in (0, 1):
+            raw = i32(sensitivity, record, 0)
+            assert ops.GET_MOTION.dec(raw) == ops.MotionSetting(sensitivity, record)
+            assert ops.SET_MOTION.enc(sensitivity, record) == raw
+
+
 def test_rm5756v2_temperature_layout():
     decode = ops.PUSH_DECODERS[0x7D1]
     for state in range(3):
