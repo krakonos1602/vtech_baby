@@ -1870,3 +1870,28 @@ async def test_fixed_camera_entity_inventory(hass: HomeAssistant):
             assert (hass.states.get(entity.entity_id) is None) == entity.disabled
     finally:
         await unload(hass, entry)
+
+
+async def test_alert_and_state_channels_are_independent(hass: HomeAssistant, fake):
+    """Use synthetic notifications for both temperature extremes. No threshold changes."""
+    entry = await setup_entry(hass)
+    try:
+        for code, temp, state, name in ((0x16, 29, 1, "too_hot"), (0x17, 14, 2, "too_cold")):
+            fake.push(0x738, i32(temp, round(temp * 1.8 + 32), state))
+            await wait_until(lambda: entry.runtime_data.data.temp_state == state)
+            fake.push(0x1FFF, event_report(code))
+            await wait_until(lambda: hass.states.get(f"event.{P}_alert").attributes.get("event_type") == name)
+            assert float(hass.states.get(TEMP).state) == temp
+        fake.push(0x738, i32(20, 68, 0))
+        await wait_until(lambda: entry.runtime_data.data.temp_state == 0)
+        fake.push(0x1FFF, event_report(0x15))
+        await wait_until(lambda: hass.states.get(f"binary_sensor.{P}_sound").state == "on")
+        event = hass.states.get(f"event.{P}_alert")
+        assert event.attributes["event_type"] == "sound" and not event.attributes["self_triggered"]
+        assert hass.states.get(f"binary_sensor.{P}_motion").state == "off"
+        for value, expected in ((1, "on"), (0, "off")):
+            fake.push(0x785, i32(value))
+            await wait_until(lambda: hass.states.get(f"binary_sensor.{P}_night_vision_active").state == expected)
+            assert hass.states.get(f"select.{P}_night_vision").state == "auto"
+    finally:
+        await unload(hass, entry)
